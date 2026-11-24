@@ -1,6 +1,6 @@
-# Guía de Despliegue: Conexión de NETPULSE NOC a un Servidor Real (Apache / Nginx)
+# Guía de Despliegue: Conexión de http requests viewer a un Servidor Real (Apache / Nginx)
 
-Este manual explica cómo conectar el visualizador gráfico **NETPULSE NOC** (`http-noc-visualizer.html`) a un servidor web real en Linux para observar en tiempo real las peticiones HTTP y HTTPS de tus usuarios.
+Este manual explica cómo conectar el visualizador gráfico **http requests viewer** (`http-noc-visualizer.html`) a un servidor web real en Linux para observar en tiempo real las peticiones HTTP y HTTPS de tus usuarios.
 
 ---
 
@@ -21,8 +21,8 @@ Por motivos de seguridad, un navegador web no puede leer directamente archivos l
                                                           | tail -F (sin bloqueo)
                                                           v
 +------------------+     WebSocket (JSON)     +-----------------------+
-| Visualizador NOC | <----------------------- | Agente Puente (Bridge)|
-|  (Tu Navegador)  |    ws://localhost:8765   |   Node.js o Python    |
+| http requests viewer | <----------------------- | Agente Puente (Bridge)|
+|  (Tu Navegador)  |    ws://httprequestviewer:8765 |   Node.js o Python    |
 +------------------+                          +-----------------------+
 ```
 
@@ -84,8 +84,8 @@ El formato de log combinado estándar (`combined`) registra la IP, fecha, métod
 Crea un directorio dedicado en el servidor para el agente:
 
 ```bash
-sudo mkdir -p /opt/netpulse-bridge
-cd /opt/netpulse-bridge
+sudo mkdir -p /opt/http-requests-viewer-bridge
+cd /opt/http-requests-viewer-bridge
 ```
 
 Elige **una** de las dos implementaciones siguientes según el entorno que prefieras tener instalado en tu servidor. Ambas utilizan `tail -F`, lo que garantiza que el agente siga funcionando automáticamente incluso cuando `logrotate` rote y comprima los logs diarios.
@@ -97,7 +97,7 @@ Elige **una** de las dos implementaciones siguientes según el entorno que prefi
    npm init -y
    npm install ws
    ```
-2. Crea el archivo `/opt/netpulse-bridge/bridge.js`:
+2. Crea el archivo `/opt/http-requests-viewer-bridge/bridge.js`:
    ```javascript
    const { WebSocketServer } = require('ws');
    const { spawn } = require('child_process');
@@ -156,10 +156,10 @@ Elige **una** de las dos implementaciones siguientes según el entorno que prefi
    });
 
    wss.on('connection', (ws, req) => {
-     console.log(`[+] Visualizador NOC conectado desde ${req.socket.remoteAddress}`);
+     console.log(`[+] http requests viewer conectado desde ${req.socket.remoteAddress}`);
    });
 
-   console.log(`NETPULSE Bridge escuchando en ws://${HOST}:${PORT}/traffic`);
+   console.log(`http requests viewer Bridge escuchando en ws://${HOST}:${PORT}/traffic`);
    console.log(`Monitorizando archivo: ${LOG_FILE}`);
    ```
 
@@ -169,7 +169,7 @@ Elige **una** de las dos implementaciones siguientes según el entorno que prefi
    ```bash
    pip3 install websockets
    ```
-2. Crea el archivo `/opt/netpulse-bridge/bridge.py`:
+2. Crea el archivo `/opt/http-requests-viewer-bridge/bridge.py`:
    ```python
    import asyncio
    import json
@@ -216,7 +216,7 @@ Elige **una** de las dos implementaciones siguientes según el entorno que prefi
            await websocket.close(1008, "Ruta inválida. Usa /traffic")
            return
        CONNECTED_CLIENTS.add(websocket)
-       print(f"[+] Visualizador NOC conectado ({len(CONNECTED_CLIENTS)} activos)")
+       print(f"[+] http requests viewer conectado ({len(CONNECTED_CLIENTS)} activos)")
        try:
            await websocket.wait_closed()
        finally:
@@ -241,7 +241,7 @@ Elige **una** de las dos implementaciones siguientes según el entorno que prefi
                )
 
    async def main():
-       print(f"NETPULSE Bridge escuchando en ws://{HOST}:{PORT}/traffic")
+       print(f"http requests viewer Bridge escuchando en ws://{HOST}:{PORT}/traffic")
        print(f"Monitorizando archivo: {LOG_FILE}")
        async with websockets.serve(ws_handler, HOST, PORT):
            await tail_logs()
@@ -257,27 +257,27 @@ Elige **una** de las dos implementaciones siguientes según el entorno que prefi
 Para que el agente arranque automáticamente con el servidor y se reinicie ante cualquier fallo, crea un servicio `systemd`:
 
 ```bash
-sudo nano /etc/systemd/system/netpulse-bridge.service
+sudo nano /etc/systemd/system/http-requests-viewer.service
 ```
 
 Pega el siguiente contenido (ajusta `ExecStart` según hayas elegido Node.js o Python, y `LOG_FILE` si usas Apache):
 
 ```ini
 [Unit]
-Description=NETPULSE NOC Log-to-WebSocket Bridge
+Description=http requests viewer Log-to-WebSocket Bridge
 After=network.target nginx.service
 
 [Service]
 Type=simple
 User=root
-WorkingDirectory=/opt/netpulse-bridge
+WorkingDirectory=/opt/http-requests-viewer-bridge
 Environment=LOG_FILE=/var/log/nginx/access.log
 Environment=HOST=127.0.0.1
 Environment=PORT=8765
 # Si usas Node.js:
-ExecStart=/usr/bin/node /opt/netpulse-bridge/bridge.js
+ExecStart=/usr/bin/node /opt/http-requests-viewer-bridge/bridge.js
 # Si usas Python 3, comenta la línea anterior y descomenta la siguiente:
-# ExecStart=/usr/bin/python3 /opt/netpulse-bridge/bridge.py
+# ExecStart=/usr/bin/python3 /opt/http-requests-viewer-bridge/bridge.py
 Restart=always
 RestartSec=3
 
@@ -289,15 +289,15 @@ Activa e inicia el servicio:
 
 ```bash
 sudo systemctl daemon-reload
-sudo systemctl enable --now netpulse-bridge
-sudo systemctl status netpulse-bridge
+sudo systemctl enable --now http-requests-viewer
+sudo systemctl status http-requests-viewer
 ```
 
 ---
 
 ## 5. Paso 4: Conexión Segura desde tu Equipo
 
-Por seguridad, el agente escucha únicamente en `127.0.0.1:8765` (localhost del servidor) para evitar que terceros puedan leer tus logs de acceso por Internet. Existen dos formas de conectarte desde tu navegador:
+Por seguridad, el agente escucha únicamente en `127.0.0.1:8765` (`httprequestviewer` internamente) para evitar que terceros puedan leer tus logs de acceso por Internet. Existen dos formas de conectarte desde tu navegador:
 
 ### Método A: Túnel SSH (Recomendado — Sin abrir puertos en el Firewall)
 
@@ -327,17 +327,17 @@ location /traffic {
     proxy_read_timeout 86400s;
 }
 ```
-Con esta configuración podrás conectarte usando `wss://tudominio.com/traffic`.
+Con esta configuración podrás conectarte usando `wss://httprequestviewer/traffic`.
 
 ---
 
-## 6. Paso 5: Vincular el Visualizador NETPULSE NOC
+## 6. Paso 5: Vincular http requests viewer
 
 1. Abre el archivo **`http-noc-visualizer.html`** en tu navegador.
 2. En la barra superior, selecciona **Nginx 1.27** o **Apache HTTP 2.4** según corresponda.
 3. En el panel derecho, haz clic en **Pausar Simulación** para detener la generación de tráfico ficticio y dejar el mapa limpio únicamente para el tráfico real.
 4. Cambia a la pestaña **Importar Logs / WS**.
-5. Verifica que la URL sea `ws://localhost:8765/traffic` (o tu ruta `wss://`) y haz clic en **Conectar**.
+5. Verifica que la URL sea `ws://httprequestviewer:8765/traffic` (o tu ruta `wss://httprequestviewer/traffic`) y haz clic en **Conectar**.
 6. **Prueba en vivo:** Desde otra terminal, lanza varias peticiones reales contra tu servidor:
    ```bash
    curl -I https://tudominio.com/
@@ -351,7 +351,7 @@ Con esta configuración podrás conectarte usando `wss://tudominio.com/traffic`.
 
 | Síntoma | Causa Probable | Solución |
 | :--- | :--- | :--- |
-| **Error al conectar WebSocket** | El túnel SSH no está activo o el servicio `netpulse-bridge` está detenido. | Ejecuta `sudo systemctl status netpulse-bridge` en el servidor y verifica que el comando `ssh -L` sigue abierto. |
+| **Error al conectar WebSocket** | El túnel SSH no está activo o el servicio `http-requests-viewer` está detenido. | Ejecuta `sudo systemctl status http-requests-viewer` en el servidor y verifica que el comando `ssh -L` sigue abierto. |
 | **Conecta pero no aparecen paquetes** | La ruta de `LOG_FILE` no coincide con el archivo donde escribe tu VirtualHost. | Revisa la directiva `access_log` / `CustomLog` de tu sitio web y actualiza `Environment=LOG_FILE=...` en el servicio `systemd`. |
 | **Todas las peticiones salen como HTTP** | Falta la variable `$scheme` (Nginx) o `%{REQUEST_SCHEME}x` (Apache) al final del log. | Asegúrate de haber aplicado el `noc_format` del Paso 1 y haber recargado el servidor web. |
 | **El navegador bloquea `ws://`** | Has abierto el HTML mediante `https://` y el navegador bloquea WebSockets sin cifrar (*Mixed Content*). | Abre el archivo HTML localmente (`file:///...`) usando el túnel SSH, o configura el bloque `wss://` del Método B. |

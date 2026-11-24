@@ -1,12 +1,16 @@
 services:
-  apache-noc:
+  httprequestviewer:
     build: .
-    container_name: apache-noc-server
+    hostname: httprequestviewer
+    container_name: httprequestviewer
     ports:
+      - "80:80"       # Acceso directo por http://httprequestviewer
+      - "443:443"     # Acceso directo por https://httprequestviewer
       - "8080:80"     # Tráfico HTTP real hacia Apache
       - "8443:443"    # Tráfico HTTPS real hacia Apache
       - "8765:8765"   # WebSocket directo hacia el visualizador
     volumes:
       # Monta tu visualizador HTML directamente dentro de Apache en /noc/
       - ./http-noc-visualizer.html:/var/www/html/noc/index.html:ro
+      - ./log:/var/log
     restart: unless-stopped

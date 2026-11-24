@@ -19,11 +19,11 @@ RUN mkdir -p /etc/apache2/ssl && \
     openssl req -x509 -nodes -days 3650 -newkey rsa:2048 \
     -keyout /etc/apache2/ssl/apache-noc.key \
     -out /etc/apache2/ssl/apache-noc.crt \
-    -subj "/C=ES/ST=Andalucia/L=Malaga/O=NetPulseNOC/CN=localhost"
+    -subj "/C=ES/ST=Andalucia/L=Malaga/O=http requests viewer/CN=httprequestviewer"
 
 # 4. Configurar formato de log personalizado y VirtualHosts HTTP (80) + HTTPS (443)
 RUN cat <<'EOF' > /etc/apache2/conf-available/noc-logging.conf
-ServerName localhost
+ServerName httprequestviewer
 
 # Formato extendido: IP, fecha, petición, estado, bytes, User-Agent, esquema (http/https) y latencia (us)
 LogFormat "%h %l %u %t \"%r\" %>s %b \"%{Referer}i\" \"%{User-Agent}i\" %{REQUEST_SCHEME}e %D" noc_combined
@@ -36,7 +36,9 @@ RUN a2enconf noc-logging
 
 RUN cat <<'EOF' > /etc/apache2/sites-available/000-default.conf
 <VirtualHost *:80>
-    ServerAdmin webmaster@localhost
+    ServerName httprequestviewer
+    ServerAlias httprequestviewer
+    ServerAdmin webmaster@httprequestviewer
     DocumentRoot /var/www/html
 
     # Log en archivo físico real para que el agente puente pueda leerlo
@@ -55,7 +57,9 @@ EOF
 
 RUN cat <<'EOF' > /etc/apache2/sites-available/default-ssl.conf
 <VirtualHost *:443>
-    ServerAdmin webmaster@localhost
+    ServerName httprequestviewer
+    ServerAlias httprequestviewer
+    ServerAdmin webmaster@httprequestviewer
     DocumentRoot /var/www/html
 
     SSLEngine on
@@ -79,7 +83,7 @@ RUN a2ensite default-ssl
 
 # 5. Crear rutas de prueba en Apache y directorio para el visualizador
 RUN mkdir -p /var/www/html/api /var/www/html/noc /opt/noc-bridge && \
-    echo '{"status":"ok","server":"Apache/2.4","service":"NetPulse Target"}' > /var/www/html/api/status.json && \
+    echo '{"status":"ok","server":"httprequestviewer","service":"http requests viewer"}' > /var/www/html/api/status.json && \
     echo '<h1>Servidor Apache Real Activo</h1><p>Genera peticiones HTTP/HTTPS contra esta instancia.</p>' > /var/www/html/index.html && \
     echo '<p>Monta aquí tu archivo http-noc-visualizer.html mediante volumen Docker.</p>' > /var/www/html/noc/index.html
 
@@ -143,8 +147,8 @@ async def ws_handler(websocket, *args):
     try:
         await websocket.send(json.dumps({
             "type": "welcome",
-            "server": "Apache/2.4",
-            "message": "Conectado al flujo real de Apache NOC"
+            "server": "httprequestviewer",
+            "message": "Conectado al flujo real de Apache http requests viewer"
         }))
         async for _ in websocket:
             pass
@@ -186,7 +190,7 @@ async def tail_apache_log():
             await asyncio.sleep(0.05)
 
 async def main():
-    print(f"[NOC-BRIDGE] Escuchando WebSocket en ws://{WS_HOST}:{WS_PORT} -> {LOG_FILE}", flush=True)
+    print(f"[HTTP-REQUESTS-VIEWER-BRIDGE] Escuchando WebSocket en ws://{WS_HOST}:{WS_PORT} -> {LOG_FILE}", flush=True)
     async with websockets.serve(ws_handler, WS_HOST, WS_PORT):
         await tail_apache_log()
 

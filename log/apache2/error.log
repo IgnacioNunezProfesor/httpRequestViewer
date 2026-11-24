@@ -1,0 +1,15 @@
+[Tue Nov 24 09:54:28.542584 2026] [mpm_event:notice] [pid 24:tid 24] AH00489: Apache/2.4.71 (Debian) OpenSSL/3.0.22 configured -- resuming normal operations
+[Tue Nov 24 09:54:28.548143 2026] [core:notice] [pid 24:tid 24] AH00094: Command line: '/usr/sbin/apache2 -D FOREGROUND'
+[Tue Nov 24 10:01:59.360658 2026] [mpm_event:notice] [pid 24:tid 24] AH00489: Apache/2.4.71 (Debian) OpenSSL/3.0.22 configured -- resuming normal operations
+[Tue Nov 24 10:01:59.362763 2026] [core:notice] [pid 24:tid 24] AH00094: Command line: '/usr/sbin/apache2 -D FOREGROUND'
+[Tue Nov 24 10:03:21.538345 2026] [mpm_event:notice] [pid 25:tid 25] AH00489: Apache/2.4.71 (Debian) OpenSSL/3.0.22 configured -- resuming normal operations
+[Tue Nov 24 10:03:21.547689 2026] [core:notice] [pid 25:tid 25] AH00094: Command line: '/usr/sbin/apache2 -D FOREGROUND'
+[Tue Nov 24 10:11:00.257101 2026] [mpm_event:notice] [pid 25:tid 25] AH00489: Apache/2.4.71 (Debian) OpenSSL/3.0.22 configured -- resuming normal operations
+[Tue Nov 24 10:11:00.258720 2026] [core:notice] [pid 25:tid 25] AH00094: Command line: '/usr/sbin/apache2 -D FOREGROUND'
+[Tue Nov 24 10:16:32.876835 2026] [mpm_event:notice] [pid 24:tid 24] AH00489: Apache/2.4.71 (Debian) OpenSSL/3.0.22 configured -- resuming normal operations
+[Tue Nov 24 10:16:32.887246 2026] [core:notice] [pid 24:tid 24] AH00094: Command line: '/usr/sbin/apache2 -D FOREGROUND'
+[Tue Nov 24 10:20:28.166031 2026] [mpm_event:notice] [pid 24:tid 24] AH00489: Apache/2.4.71 (Debian) OpenSSL/3.0.22 configured -- resuming normal operations
+[Tue Nov 24 10:20:28.175019 2026] [core:notice] [pid 24:tid 24] AH00094: Command line: '/usr/sbin/apache2 -D FOREGROUND'
+[Tue Nov 24 10:25:30.792220 2026] [core:warn] [pid 12:tid 12] AH00098: pid file /var/run/apache2/apache2.pid overwritten -- Unclean shutdown of previous Apache run?
+[Tue Nov 24 10:25:30.794210 2026] [mpm_event:notice] [pid 12:tid 12] AH00489: Apache/2.4.71 (Debian) OpenSSL/3.0.22 configured -- resuming normal operations
+[Tue Nov 24 10:25:30.802029 2026] [core:notice] [pid 12:tid 12] AH00094: Command line: '/usr/sbin/apache2 -D FOREGROUND'
