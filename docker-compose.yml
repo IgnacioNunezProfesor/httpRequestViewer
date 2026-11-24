@@ -1,0 +1,12 @@
+services:
+  apache-noc:
+    build: .
+    container_name: apache-noc-server
+    ports:
+      - "8080:80"     # Tráfico HTTP real hacia Apache
+      - "8443:443"    # Tráfico HTTPS real hacia Apache
+      - "8765:8765"   # WebSocket directo hacia el visualizador
+    volumes:
+      # Monta tu visualizador HTML directamente dentro de Apache en /noc/
+      - ./http-noc-visualizer.html:/var/www/html/noc/index.html:ro
+    restart: unless-stopped
