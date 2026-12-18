@@ -1,0 +1,51 @@
+services:
+  httprequestviewer:
+    build:
+      context: ..
+      dockerfile: docker/http.Dockerfile
+    hostname: httprequestviewer
+    container_name: httprequestviewer
+    ports:
+      - "0.0.0.0:8080:80"
+    volumes:
+      - ../httpnocvisualizer-src:/usr/share/nginx/html:ro
+      - ../log/docker-httprequestviewer:/var/log/nginx
+    depends_on:
+      - noc-server
+    restart: unless-stopped
+
+  noc-server:
+    build:
+      context: ..
+      dockerfile: docker/noc.Dockerfile
+    container_name: noc-server
+    command: ["python", "/app/noc_server.py"]
+    ports:
+      - "0.0.0.0:8765:8765"
+      - "0.0.0.0:8766:8766"
+    environment:
+      NOC_LOG_FILE: /var/log/noc-server/noc-server.log
+    volumes:
+      - ../log/docker-noc-server:/var/log/noc-server
+    restart: unless-stopped
+
+  http-server:
+    build:
+      context: ..
+      dockerfile: docker/noc.Dockerfile
+    container_name: http-server
+    environment:
+      NOC_BRIDGE_URL: http://noc-server:8766/events
+      HTTP_LOG_FILE: /var/log/http-server/http-server.log
+      HTTP_HOST: 0.0.0.0
+      HTTP_SERVER_PORT: 8081
+      TRUST_FORWARDED_IP: "true"
+      IGNORED_PEER_IPS: "172.18.0.1"
+    volumes:
+      - ../log/docker-http-server:/var/log/http-server
+    command: ["python", "/app/http_server.py"]
+    ports:
+      - "127.0.0.1:8082:8081"
+    depends_on:
+      - noc-server
+    restart: unless-stopped

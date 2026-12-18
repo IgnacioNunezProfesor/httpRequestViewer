@@ -1,472 +1,3 @@
-<!DOCTYPE html>
-<html lang="es" class="dark">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>http requests viewer</title>
-  <!-- Tailwind CSS -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <!-- Google Fonts: Inter y JetBrains Mono para métricas y consola -->
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          fontFamily: {
-            sans: ['Inter', 'system-ui', 'sans-serif'],
-            mono: ['JetBrains Mono', 'monospace'],
-          },
-          colors: {
-            noc: {
-              bg: '#060a12',
-              panel: '#0c1322',
-              card: '#111b2e',
-              border: '#1e2d4a',
-              cyan: '#06b6d4',
-              emerald: '#10b981',
-              amber: '#f59e0b',
-              crimson: '#ef4444',
-            }
-          }
-        }
-      }
-    };
-  </script>
-  <style>
-    /* Personalización sutil de scrollbars para estética NOC */
-    ::-webkit-scrollbar {
-      width: 6px;
-      height: 6px;
-    }
-    ::-webkit-scrollbar-track {
-      background: #060a12;
-    }
-    ::-webkit-scrollbar-thumb {
-      background: #1e2d4a;
-      border-radius: 9999px;
-    }
-    ::-webkit-scrollbar-thumb:hover {
-      background: #2f4570;
-    }
-    /* Animación de pulso para indicadores en vivo */
-    @keyframes pulse-ring {
-      0% { transform: scale(0.85); opacity: 0.9; }
-      70% { transform: scale(1.6); opacity: 0; }
-      100% { transform: scale(1.6); opacity: 0; }
-    }
-    .live-dot::before {
-      content: '';
-      position: absolute;
-      inset: 0;
-      border-radius: 9999px;
-      background-color: inherit;
-      animation: pulse-ring 1.8s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
-    }
-    /* Estilos personalizados para sliders */
-    input[type="range"] {
-      -webkit-appearance: none;
-      appearance: none;
-      background: #1e2d4a;
-      height: 6px;
-      border-radius: 9999px;
-      outline: none;
-    }
-    input[type="range"]::-webkit-slider-thumb {
-      -webkit-appearance: none;
-      appearance: none;
-      width: 16px;
-      height: 16px;
-      border-radius: 50%;
-      background: #06b6d4;
-      cursor: pointer;
-      border: 2px solid #060a12;
-      box-shadow: 0 0 8px rgba(6, 182, 212, 0.6);
-      transition: transform 0.15s ease;
-    }
-    input[type="range"]::-webkit-slider-thumb:hover {
-      transform: scale(1.15);
-    }
-  </style>
-</head>
-<body class="bg-noc-bg text-slate-200 font-sans antialiased selection:bg-cyan-500/30 selection:text-cyan-200 min-h-screen lg:h-screen lg:overflow-hidden flex flex-col">
-
-  <!-- Notificación Toast Flotante (Reemplaza cualquier alert) -->
-  <div id="toastContainer" class="fixed top-16 right-4 z-50 flex flex-col gap-2 pointer-events-none max-w-sm"></div>
-
-  <!-- BARRA SUPERIOR (HEADER NOC) -->
-  <header class="bg-noc-panel border-b border-noc-border px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0 z-20">
-    <!-- Identidad del sistema -->
-    <div class="flex items-center gap-3">
-      <div class="relative flex items-center justify-center w-9 h-9 rounded-xl bg-cyan-500/10 border border-cyan-500/30 text-cyan-400 shadow-inner">
-        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M12 21a9.004 9.004 0 008.716-6.747M12 21a9.004 9.004 0 01-8.716-6.747M12 21c2.485 0 4.5-4.03 4.5-9S14.485 3 12 3m0 18c-2.485 0-4.5-4.03-4.5-9S9.515 3 12 3m0 0a8.997 8.997 0 017.843 4.582M12 3a8.997 8.997 0 00-7.843 4.582m15.686 0A11.953 11.953 0 0112 10.5c-2.998 0-5.74-1.1-7.843-2.918m15.686 0A8.959 8.959 0 0121 12c0 .778-.099 1.533-.284 2.253m0 0A17.919 17.919 0 0112 16.5c-3.162 0-6.133-.815-8.716-2.247m0 0A9.015 9.015 0 013 12c0-1.605.42-3.113 1.157-4.418" />
-        </svg>
-      </div>
-      <div>
-        <div class="flex items-center gap-2">
-          <h1 class="text-sm sm:text-base font-bold tracking-tight text-white">http requests viewer</h1>
-          <span id="statusBadge" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-mono font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
-            <span class="relative w-2 h-2 rounded-full bg-emerald-400 live-dot"></span>
-            <span id="statusBadgeText">EN VIVO</span>
-          </span>
-        </div>
-        <p class="text-xs text-slate-400 hidden sm:block">Telemetría visual de peticiones HTTP/HTTPS en tiempo real</p>
-      </div>
-    </div>
-
-    <!-- Selector de Servidor Web (Nginx / Apache) -->
-    <div class="flex items-center gap-2 bg-noc-bg p-1 rounded-xl border border-noc-border">
-      <span class="text-[11px] font-medium text-slate-400 pl-2 hidden md:inline">Servidor Destino:</span>
-      <button id="btnSelectNginx" type="button" onclick="setServerType('nginx')"
-        class="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm">
-        <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-        Nginx 1.27
-      </button>
-      <button id="btnSelectApache" type="button" onclick="setServerType('apache')"
-        class="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all text-slate-400 hover:text-slate-200 border border-transparent">
-        <span class="w-2 h-2 rounded-full bg-rose-400"></span>
-        Apache HTTP 2.4
-      </button>
-    </div>
-
-    <!-- Leyenda rápida de protocolos -->
-    <div class="hidden xl:flex items-center gap-4 text-xs font-mono text-slate-400 bg-noc-card/60 px-3 py-1.5 rounded-xl border border-noc-border">
-      <div class="flex items-center gap-1.5">
-        <span class="w-2.5 h-2.5 rounded-full bg-cyan-400 shadow-[0_0_8px_#06b6d4]"></span>
-        <span>HTTP (80)</span>
-      </div>
-      <div class="flex items-center gap-1.5">
-        <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#10b981]"></span>
-        <span>HTTPS (443)</span>
-      </div>
-      <div class="h-3 w-px bg-noc-border"></div>
-      <div class="flex items-center gap-2">
-        <span class="text-emerald-400">200</span>
-        <span class="text-sky-400">304</span>
-        <span class="text-amber-400">404</span>
-        <span class="text-rose-400">500</span>
-      </div>
-    </div>
-  </header>
-
-  <!-- CONTENIDO PRINCIPAL -->
-  <main class="flex-1 flex flex-col lg:flex-row overflow-hidden">
-
-    <!-- COLUMNA IZQUIERDA: LIENZO CANVAS + CONSOLA EN VIVO -->
-    <section class="flex-1 flex flex-col min-w-0 bg-noc-bg relative">
-
-      <!-- Contenedor del Lienzo HTML5 Canvas -->
-      <div id="canvasWrapper" class="relative flex-1 min-h-[420px] sm:min-h-[480px] lg:min-h-0 w-full overflow-hidden select-none">
-        <canvas id="trafficCanvas" class="block w-full h-full cursor-crosshair"></canvas>
-
-        <!-- Superposición superior izquierda: Leyenda de dispositivos y estado -->
-        <div class="absolute top-3 left-3 pointer-events-none flex flex-wrap gap-1.5 max-w-[85%]">
-          <div class="bg-noc-panel/85 backdrop-blur-md border border-noc-border px-2.5 py-1 rounded-lg text-[11px] text-slate-300 flex items-center gap-3 shadow-lg">
-            <span class="flex items-center gap-1"><span class="text-cyan-400">●</span> Navegador</span>
-            <span class="flex items-center gap-1"><span class="text-violet-400">●</span> Móvil</span>
-            <span class="flex items-center gap-1"><span class="text-amber-400">●</span> API/Srv</span>
-            <span class="flex items-center gap-1"><span class="text-rose-400">●</span> Bot</span>
-          </div>
-          <div id="spikeBanner" class="hidden bg-rose-500/20 backdrop-blur-md border border-rose-500/50 text-rose-200 px-3 py-1 rounded-lg text-[11px] font-mono font-semibold animate-pulse">
-            ⚠ PICO DE TRÁFICO EN CURSO
-          </div>
-        </div>
-
-        <!-- Superposición superior derecha: Botón de limpiar mapa -->
-        <div class="absolute top-3 right-3 flex items-center gap-2">
-          <button type="button" onclick="clearCanvasTraffic()" title="Limpiar clientes y paquetes activos"
-            class="bg-noc-panel/85 hover:bg-noc-card backdrop-blur-md border border-noc-border text-slate-300 hover:text-white px-2.5 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-1.5 shadow-lg">
-            <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-            </svg>
-            <span class="hidden sm:inline">Reiniciar Mapa</span>
-          </button>
-        </div>
-
-        <!-- Tooltip flotante interactivo al pasar el cursor sobre nodos -->
-        <div id="nodeTooltip" class="hidden absolute z-30 pointer-events-none bg-noc-panel/95 backdrop-blur-md border border-cyan-500/40 rounded-xl p-3 shadow-2xl text-xs min-w-[200px] transition-opacity duration-150">
-          <!-- Rellenado dinámicamente por JS -->
-        </div>
-      </div>
-
-      <!-- CONSOLA INFERIOR COMPACTA (FLUJO DE PETICIONES EN TIEMPO REAL) -->
-      <div class="h-44 sm:h-48 bg-noc-panel border-t border-noc-border flex flex-col shrink-0">
-        <div class="px-3 py-1.5 bg-noc-card/80 border-b border-noc-border flex items-center justify-between gap-2">
-          <div class="flex items-center gap-2">
-            <span class="w-2 h-2 rounded-full bg-cyan-400"></span>
-            <span class="text-xs font-mono font-semibold text-slate-200">access.log — Flujo en Tiempo Real</span>
-            <span id="logCounterBadge" class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-noc-bg text-slate-400 border border-noc-border">0 eventos</span>
-          </div>
-          <div class="flex items-center gap-2">
-            <label class="flex items-center gap-1.5 text-[11px] text-slate-400 cursor-pointer select-none">
-              <input id="filterErrorsOnly" type="checkbox" class="rounded bg-noc-bg border-noc-border text-cyan-500 focus:ring-0" />
-              <span>Solo 4xx/5xx</span>
-            </label>
-            <button type="button" onclick="clearConsoleLogs()" class="text-[11px] text-slate-400 hover:text-white px-2 py-0.5 rounded bg-noc-bg border border-noc-border transition">
-              Limpiar
-            </button>
-          </div>
-        </div>
-        <div id="liveConsole" class="flex-1 overflow-y-auto p-2.5 font-mono text-[11px] sm:text-xs space-y-1 leading-relaxed">
-          <div class="text-slate-500 italic">Esperando tráfico entrante hacia el servidor...</div>
-        </div>
-      </div>
-    </section>
-
-    <!-- COLUMNA DERECHA: MÉTRICAS EN VIVO Y PANEL DE CONTROL -->
-    <aside class="w-full lg:w-[390px] xl:w-[420px] bg-noc-panel border-t lg:border-t-0 lg:border-l border-noc-border flex flex-col shrink-0 lg:h-full overflow-y-auto">
-
-      <!-- SECCIÓN 1: PANEL DE MÉTRICAS EN VIVO -->
-      <div class="p-4 border-b border-noc-border space-y-3">
-        <div class="flex items-center justify-between">
-          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-            <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-            </svg>
-            Métricas en Vivo
-          </h2>
-          <span id="totalRequestsLabel" class="text-[11px] font-mono text-slate-400">Total: 0 reqs</span>
-        </div>
-
-        <!-- Grid 2x2 de Tarjetas KPI -->
-        <div class="grid grid-cols-2 gap-2.5">
-          <!-- KPI 1: Clientes Activos -->
-          <div class="bg-noc-card border border-noc-border rounded-xl p-3">
-            <div class="text-[11px] text-slate-400 font-medium">Clientes Activos</div>
-            <div class="mt-1 flex items-baseline justify-between">
-              <span id="metricActiveClients" class="text-xl font-mono font-bold text-white">0</span>
-              <span id="metricMaxClientsBadge" class="text-[11px] font-mono text-slate-400">/ 12 máx</span>
-            </div>
-          </div>
-
-          <!-- KPI 2: Peticiones/seg (RPS) + Sparkline -->
-          <div class="bg-noc-card border border-noc-border rounded-xl p-3 relative overflow-hidden">
-            <div class="text-[11px] text-slate-400 font-medium">Peticiones / seg</div>
-            <div class="mt-1 flex items-baseline justify-between relative z-10">
-              <span id="metricRps" class="text-xl font-mono font-bold text-cyan-400">0.0</span>
-              <span class="text-[10px] font-mono text-cyan-300/70">RPS</span>
-            </div>
-            <!-- Mini gráfica sparkline -->
-            <canvas id="rpsSparkline" class="w-full h-5 mt-1 block"></canvas>
-          </div>
-        </div>
-
-        <!-- Barra Ratio HTTP vs HTTPS -->
-        <div class="bg-noc-card border border-noc-border rounded-xl p-3 space-y-1.5">
-          <div class="flex items-center justify-between text-[11px]">
-            <span class="font-medium text-slate-300">Ratio HTTP vs HTTPS</span>
-            <span class="font-mono">
-              <span id="metricHttpPct" class="text-cyan-400 font-semibold">30%</span>
-              <span class="text-slate-500"> / </span>
-              <span id="metricHttpsPct" class="text-emerald-400 font-semibold">70%</span>
-            </span>
-          </div>
-          <div class="w-full h-2 bg-noc-bg rounded-full overflow-hidden flex">
-            <div id="barHttp" class="bg-cyan-400 h-full transition-all duration-300" style="width: 30%"></div>
-            <div id="barHttps" class="bg-emerald-400 h-full transition-all duration-300" style="width: 70%"></div>
-          </div>
-        </div>
-
-        <!-- Distribución de Códigos de Estado -->
-        <div class="bg-noc-card border border-noc-border rounded-xl p-3 space-y-2">
-          <div class="flex items-center justify-between text-[11px]">
-            <span class="font-medium text-slate-300">Códigos de Estado HTTP</span>
-            <span id="metricSuccessRate" class="font-mono text-emerald-400">100% OK</span>
-          </div>
-          <div class="grid grid-cols-4 gap-1.5 text-center font-mono">
-            <div class="bg-noc-bg/80 border border-emerald-500/20 rounded-lg py-1">
-              <div class="text-[10px] text-emerald-400">2xx</div>
-              <div id="count2xx" class="text-xs font-bold text-white">0</div>
-            </div>
-            <div class="bg-noc-bg/80 border border-sky-500/20 rounded-lg py-1">
-              <div class="text-[10px] text-sky-400">3xx</div>
-              <div id="count3xx" class="text-xs font-bold text-white">0</div>
-            </div>
-            <div class="bg-noc-bg/80 border border-amber-500/20 rounded-lg py-1">
-              <div class="text-[10px] text-amber-400">4xx</div>
-              <div id="count4xx" class="text-xs font-bold text-white">0</div>
-            </div>
-            <div class="bg-noc-bg/80 border border-rose-500/20 rounded-lg py-1">
-              <div class="text-[10px] text-rose-400">5xx</div>
-              <div id="count5xx" class="text-xs font-bold text-white">0</div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- SECCIÓN 2: PESTAÑAS DE CONTROL E IMPORTACIÓN -->
-      <div class="flex-1 flex flex-col">
-        <!-- Botones de Pestañas -->
-        <div class="grid grid-cols-2 border-b border-noc-border bg-noc-bg/60 p-1 gap-1">
-          <button id="tabBtnSim" type="button" onclick="switchTab('sim')"
-            class="py-2 px-3 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1.5 bg-noc-card text-cyan-400 border border-noc-border shadow-sm">
-            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
-            </svg>
-            Simulación
-          </button>
-          <button id="tabBtnLogs" type="button" onclick="switchTab('logs')"
-            class="py-2 px-3 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1.5 text-slate-400 hover:text-slate-200 border border-transparent">
-            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-            </svg>
-            Importar Logs / WS
-          </button>
-        </div>
-
-        <!-- PESTAÑA 1: CONTROLES DE SIMULACIÓN -->
-        <div id="tabPanelSim" class="p-4 space-y-4">
-          <!-- Botones principales de acción -->
-          <div class="grid grid-cols-2 gap-2.5">
-            <button id="btnPlayPause" type="button" onclick="toggleSimulation()"
-              class="col-span-2 py-2.5 px-4 rounded-xl font-semibold text-xs flex items-center justify-center gap-2 transition bg-cyan-500 hover:bg-cyan-400 text-slate-950 shadow-lg shadow-cyan-500/20">
-              <svg id="iconPlayPause" class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-                <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zM7 8a1 1 0 012 0v4a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v4a1 1 0 102 0V8a1 1 0 00-1-1z" clip-rule="evenodd" />
-              </svg>
-              <span id="textPlayPause">Pausar Simulación</span>
-            </button>
-
-            <button type="button" onclick="spawnManualClient()"
-              class="py-2.5 px-3 rounded-xl font-semibold text-xs flex items-center justify-center gap-1.5 transition bg-noc-card hover:bg-slate-800 text-emerald-400 border border-emerald-500/30">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
-              </svg>
-              Nuevo Cliente (IP)
-            </button>
-
-            <button type="button" onclick="triggerTrafficSpike()"
-              class="py-2.5 px-3 rounded-xl font-semibold text-xs flex items-center justify-center gap-1.5 transition bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
-              </svg>
-              Simular Pico
-            </button>
-          </div>
-
-          <!-- Controles Deslizantes (Sliders) -->
-          <div class="space-y-3.5 bg-noc-card/60 border border-noc-border rounded-xl p-3.5">
-            <!-- Slider Frecuencia -->
-            <div class="space-y-1.5">
-              <div class="flex justify-between text-xs">
-                <label for="sliderFrequency" class="text-slate-300 font-medium">Frecuencia de Peticiones</label>
-                <span id="labelFrequency" class="font-mono text-cyan-400 font-semibold">4.0 req/s</span>
-              </div>
-              <input id="sliderFrequency" type="range" min="0.5" max="20" step="0.5" value="4" class="w-full" />
-              <div class="flex justify-between text-[10px] text-slate-500 font-mono">
-                <span>Lento (0.5/s)</span>
-                <span>Intenso (20/s)</span>
-              </div>
-            </div>
-
-            <!-- Slider Máximo Clientes -->
-            <div class="space-y-1.5 pt-1 border-t border-noc-border/60">
-              <div class="flex justify-between text-xs">
-                <label for="sliderMaxClients" class="text-slate-300 font-medium">Máx. Clientes Simultáneos</label>
-                <span id="labelMaxClients" class="font-mono text-emerald-400 font-semibold">12 IPs</span>
-              </div>
-              <input id="sliderMaxClients" type="range" min="1" max="25" step="1" value="12" class="w-full" />
-              <div class="flex justify-between text-[10px] text-slate-500 font-mono">
-                <span>1 IP</span>
-                <span>25 IPs</span>
-              </div>
-            </div>
-
-            <!-- Slider Proporción HTTPS -->
-            <div class="space-y-1.5 pt-1 border-t border-noc-border/60">
-              <div class="flex justify-between text-xs">
-                <label for="sliderHttpsRatio" class="text-slate-300 font-medium">Tráfico Cifrado (HTTPS)</label>
-                <span id="labelHttpsRatio" class="font-mono text-emerald-400 font-semibold">70%</span>
-              </div>
-              <input id="sliderHttpsRatio" type="range" min="0" max="100" step="5" value="70" class="w-full" />
-            </div>
-          </div>
-
-          <!-- Opción de Inyección de Errores -->
-          <div class="flex items-center justify-between bg-noc-card/60 border border-noc-border rounded-xl px-3.5 py-2.5">
-            <div>
-              <div class="text-xs font-medium text-slate-200">Simular fallos ocasionales</div>
-              <div class="text-[11px] text-slate-400">Genera respuestas 404 Not Found y 500 Error</div>
-            </div>
-            <label class="relative inline-flex items-center cursor-pointer">
-              <input id="toggleErrors" type="checkbox" checked class="sr-only peer" />
-              <div class="w-9 h-5 bg-noc-bg border border-noc-border peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-slate-400 peer-checked:after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-cyan-500"></div>
-            </label>
-          </div>
-        </div>
-
-        <!-- PESTAÑA 2: IMPORTAR LOGS / WEBSOCKET -->
-        <div id="tabPanelLogs" class="hidden p-4 space-y-4">
-          <!-- Importador de access.log -->
-          <div class="space-y-2">
-            <div class="flex items-center justify-between">
-              <label for="logInputArea" class="text-xs font-semibold text-slate-200">Pegar líneas de access.log (Apache / Nginx)</label>
-              <button type="button" onclick="loadSampleAccessLogs()"
-                class="text-[11px] font-medium text-cyan-400 hover:text-cyan-300 underline underline-offset-2">
-                Cargar ejemplo de access.log
-              </button>
-            </div>
-            <textarea id="logInputArea" rows="5"
-              placeholder='192.168.1.45 - - [24/Nov/2026:08:05:12 +0100] "GET /api/v1/status HTTP/2.0" 200 1024 "-" "Mozilla/5.0..."'
-              class="w-full bg-noc-bg border border-noc-border focus:border-cyan-500 rounded-xl p-2.5 font-mono text-[11px] text-slate-200 placeholder-slate-600 focus:outline-none resize-y"></textarea>
-
-            <div class="flex gap-2">
-              <button type="button" onclick="replayAccessLogs()"
-                class="flex-1 py-2 px-3 rounded-xl font-semibold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-500/15">
-                <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-                  <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd" />
-                </svg>
-                Reproducir en Lienzo
-              </button>
-              <button type="button" onclick="document.getElementById('logInputArea').value = ''"
-                class="py-2 px-3 rounded-xl font-medium text-xs bg-noc-card hover:bg-slate-800 text-slate-300 border border-noc-border transition">
-                Limpiar
-              </button>
-            </div>
-          </div>
-
-          <!-- Integración WebSocket en Tiempo Real -->
-          <div class="bg-noc-card/70 border border-noc-border rounded-xl p-3 space-y-2.5">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                <span class="w-2 h-2 rounded-full bg-violet-400"></span>
-                Conexión WebSocket en Vivo
-              </span>
-              <button type="button" onclick="copyWebSocketSchema()"
-                class="text-[11px] font-mono text-cyan-400 hover:text-cyan-300 bg-noc-bg px-2 py-0.5 rounded border border-noc-border transition">
-                Copiar JSON
-              </button>
-            </div>
-            <p class="text-[11px] text-slate-400 leading-relaxed">
-              Envía eventos JSON desde un agente (Filebeat, Vector o script Node/Python) mediante WebSocket con este formato:
-            </p>
-            <pre id="wsSchemaBlock" class="bg-noc-bg border border-noc-border rounded-lg p-2 font-mono text-[10px] text-emerald-300 overflow-x-auto leading-normal">{
-  "ip": "10.24.8.19",
-  "protocol": "HTTPS",
-  "method": "POST",
-  "path": "/api/v2/auth",
-  "status": 200,
-  "userAgent": "Mozilla/5.0 (Linux; Android 14)"
-}</pre>
-            <div class="flex gap-1.5 pt-1">
-              <input id="wsUrlInput" type="text" value="ws://httprequestviewer:8765/traffic"
-                class="flex-1 bg-noc-bg border border-noc-border rounded-lg px-2.5 py-1.5 font-mono text-[11px] text-slate-200 focus:outline-none focus:border-cyan-500" />
-              <button id="btnWsConnect" type="button" onclick="toggleWebSocketConnection()"
-                class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-violet-500/20 hover:bg-violet-500/30 text-violet-300 border border-violet-500/40 transition">
-                Conectar
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-    </aside>
-  </main>
-
-  <!-- MOTOR DE VISUALIZACIÓN Y SIMULACIÓN NOC -->
-  <script>
     /**
      * ============================================================================
      * CONFIGURACIÓN Y ESTADO GLOBAL DE LA APLICACIÓN NOC
@@ -474,12 +5,7 @@
      */
     const state = {
       serverType: 'nginx', // 'nginx' | 'apache'
-      isRunning: true,
-      frequency: 4.0,      // Peticiones por segundo objetivo en modo simulación
-      maxClients: 12,      // Hasta 25 clientes simultáneos
-      httpsRatio: 0.70,    // Proporción de tráfico HTTPS (0.0 a 1.0)
-      simulateErrors: true,
-      isSpikeActive: false,
+      maxClients: 12,
 
       // Entidades visuales en el canvas
       clients: new Map(),  // ip -> ClientNode
@@ -508,7 +34,7 @@
       wsConnected: false
     };
 
-    // Catálogo realista de rutas, métodos y User-Agents para simulación
+    // Catálogo usado cuando un evento externo no incluye ruta o método
     const SAMPLE_ENDPOINTS = [
       { method: 'GET', path: '/index.html' },
       { method: 'GET', path: '/api/v1/users' },
@@ -581,8 +107,8 @@
      */
     function resizeCanvas() {
       const rect = canvasWrapper.getBoundingClientRect();
-      canvasWidth = Math.max(300, rect.width);
-      canvasHeight = Math.max(300, rect.height);
+      canvasWidth = Math.max(1, rect.width);
+      canvasHeight = Math.max(1, rect.height);
       dpr = Math.min(window.devicePixelRatio || 1, 2);
 
       canvas.width = Math.floor(canvasWidth * dpr);
@@ -739,9 +265,7 @@
       const ip = options.ip || generateRealisticIP();
       const client = getOrCreateClient(ip, options.userAgent || null);
 
-      const isHttps = options.protocol
-        ? options.protocol.toUpperCase() === 'HTTPS'
-        : Math.random() < state.httpsRatio;
+      const isHttps = (options.protocol || 'HTTPS').toUpperCase() === 'HTTPS';
 
       const protocol = isHttps ? 'HTTPS' : 'HTTP';
       const endpoint = SAMPLE_ENDPOINTS[randInt(0, SAMPLE_ENDPOINTS.length - 1)];
@@ -749,18 +273,7 @@
       const path = options.path || endpoint.path;
 
       // Determinar código de estado de respuesta
-      let status = options.status;
-      if (!status) {
-        const r = Math.random();
-        if (!state.simulateErrors) {
-          status = r < 0.85 ? 200 : 304;
-        } else {
-          if (r < 0.74) status = 200;
-          else if (r < 0.86) status = 304;
-          else if (r < 0.95) status = 404;
-          else status = 500;
-        }
-      }
+      const status = options.status || 200;
 
       const latencyMs = options.latency || randInt(14, 165);
 
@@ -810,116 +323,12 @@
       }
     }
 
-    function toggleSimulation() {
-      state.isRunning = !state.isRunning;
-      const btn = document.getElementById('btnPlayPause');
-      const text = document.getElementById('textPlayPause');
-      const icon = document.getElementById('iconPlayPause');
-      const badge = document.getElementById('statusBadge');
-      const badgeText = document.getElementById('statusBadgeText');
-
-      if (state.isRunning) {
-        text.textContent = 'Pausar Simulación';
-        btn.className = 'col-span-2 py-2.5 px-4 rounded-xl font-semibold text-xs flex items-center justify-center gap-2 transition bg-cyan-500 hover:bg-cyan-400 text-slate-950 shadow-lg shadow-cyan-500/20';
-        icon.innerHTML = '<path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zM7 8a1 1 0 012 0v4a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v4a1 1 0 102 0V8a1 1 0 00-1-1z" clip-rule="evenodd" />';
-        badge.className = 'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-mono font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/30';
-        badgeText.textContent = 'EN VIVO';
-      } else {
-        text.textContent = 'Reanudar Simulación';
-        btn.className = 'col-span-2 py-2.5 px-4 rounded-xl font-semibold text-xs flex items-center justify-center gap-2 transition bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-lg shadow-emerald-500/20';
-        icon.innerHTML = '<path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd" />';
-        badge.className = 'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-mono font-medium bg-amber-500/10 text-amber-400 border border-amber-500/30';
-        badgeText.textContent = 'PAUSADO';
-      }
-    }
-
-    function spawnManualClient() {
-      // Si ya estamos en el límite, ampliar temporalmente hasta 25 si es posible
-      if (state.clients.size >= state.maxClients && state.maxClients < 25) {
-        state.maxClients++;
-        document.getElementById('sliderMaxClients').value = state.maxClients;
-        document.getElementById('labelMaxClients').textContent = `${state.maxClients} IPs`;
-      }
-      const newIp = generateRealisticIP();
-      dispatchRequest({ ip: newIp });
-      showToast(`Cliente conectado: ${newIp}`, 'success');
-    }
-
-    function triggerTrafficSpike() {
-      if (state.isSpikeActive) return;
-      state.isSpikeActive = true;
-      document.getElementById('spikeBanner').classList.remove('hidden');
-      showToast('¡Simulando pico de tráfico repentino (Burst)!', 'warn');
-
-      // Asegurar varios clientes activos
-      const targetBurstClients = Math.min(state.maxClients, 10);
-      while (state.clients.size < targetBurstClients) {
-        getOrCreateClient(generateRealisticIP());
-      }
-
-      const activeIps = Array.from(state.clients.keys());
-      let burstCount = 0;
-      const totalBurst = 36;
-
-      const burstTimer = setInterval(() => {
-        const ip = activeIps[randInt(0, activeIps.length - 1)] || generateRealisticIP();
-        dispatchRequest({ ip });
-        burstCount++;
-        if (burstCount >= totalBurst) {
-          clearInterval(burstTimer);
-          state.isSpikeActive = false;
-          document.getElementById('spikeBanner').classList.add('hidden');
-        }
-      }, 75);
-    }
-
     function clearCanvasTraffic() {
       state.clients.clear();
       state.packets = [];
       state.ripples = [];
       showToast('Mapa de nodos reiniciado', 'info');
     }
-
-    function switchTab(tab) {
-      const tabSim = document.getElementById('tabPanelSim');
-      const tabLogs = document.getElementById('tabPanelLogs');
-      const btnSim = document.getElementById('tabBtnSim');
-      const btnLogs = document.getElementById('tabBtnLogs');
-
-      if (tab === 'sim') {
-        tabSim.classList.remove('hidden');
-        tabLogs.classList.add('hidden');
-        btnSim.className = 'py-2 px-3 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1.5 bg-noc-card text-cyan-400 border border-noc-border shadow-sm';
-        btnLogs.className = 'py-2 px-3 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1.5 text-slate-400 hover:text-slate-200 border border-transparent';
-      } else {
-        tabLogs.classList.remove('hidden');
-        tabSim.classList.add('hidden');
-        btnLogs.className = 'py-2 px-3 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1.5 bg-noc-card text-cyan-400 border border-noc-border shadow-sm';
-        btnSim.className = 'py-2 px-3 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1.5 text-slate-400 hover:text-slate-200 border border-transparent';
-      }
-    }
-
-    // Listeners de Sliders
-    document.getElementById('sliderFrequency').addEventListener('input', (e) => {
-      state.frequency = parseFloat(e.target.value);
-      document.getElementById('labelFrequency').textContent = `${state.frequency.toFixed(1)} req/s`;
-    });
-
-    document.getElementById('sliderMaxClients').addEventListener('input', (e) => {
-      state.maxClients = parseInt(e.target.value, 10);
-      document.getElementById('labelMaxClients').textContent = `${state.maxClients} IPs`;
-      document.getElementById('metricMaxClientsBadge').textContent = `/ ${state.maxClients} máx`;
-    });
-
-    document.getElementById('sliderHttpsRatio').addEventListener('input', (e) => {
-      const pct = parseInt(e.target.value, 10);
-      state.httpsRatio = pct / 100;
-      document.getElementById('labelHttpsRatio').textContent = `${pct}%`;
-    });
-
-    document.getElementById('toggleErrors').addEventListener('change', (e) => {
-      state.simulateErrors = e.target.checked;
-    });
 
     /**
      * ============================================================================
@@ -990,8 +399,7 @@
       const text = document.getElementById('wsSchemaBlock').textContent;
       const tempArea = document.createElement('textarea');
       tempArea.value = text;
-      tempArea.style.position = 'fixed';
-      tempArea.style.opacity = '0';
+      tempArea.className = 'clipboard-temp';
       document.body.appendChild(tempArea);
       tempArea.select();
       try {
@@ -1138,8 +546,8 @@
       const httpsPct = totalProto === 0 ? 70 : 100 - httpPct;
       document.getElementById('metricHttpPct').textContent = `${httpPct}%`;
       document.getElementById('metricHttpsPct').textContent = `${httpsPct}%`;
-      document.getElementById('barHttp').style.width = `${httpPct}%`;
-      document.getElementById('barHttps').style.width = `${httpsPct}%`;
+      setProtocolBarWidth(document.getElementById('barHttp'), httpPct);
+      setProtocolBarWidth(document.getElementById('barHttps'), httpsPct);
 
       // Contadores de estado
       document.getElementById('count2xx').textContent = state.statusCounts['2xx'];
@@ -1484,8 +892,6 @@
      * BUCLE PRINCIPAL DE ANIMACIÓN Y FÍSICA DE ÓRBITAS
      */
     let lastFrameTime = performance.now();
-    let spawnAccumulator = 0;
-
     function animate(now) {
       const dt = Math.min(0.05, (now - lastFrameTime) / 1000);
       lastFrameTime = now;
@@ -1495,23 +901,7 @@
       const minDim = Math.min(canvasWidth, canvasHeight);
       const maxOrbitRadius = Math.max(115, minDim * 0.40);
 
-      // 1. Generación automática de tráfico si la simulación está activa
-      if (state.isRunning) {
-        spawnAccumulator += dt * state.frequency;
-        while (spawnAccumulator >= 1) {
-          spawnAccumulator -= 1;
-          // Decidir si usar un cliente existente o crear uno nuevo
-          if (state.clients.size > 0 && (state.clients.size >= state.maxClients || Math.random() < 0.72)) {
-            const keys = Array.from(state.clients.keys());
-            const chosenIp = keys[randInt(0, keys.length - 1)];
-            dispatchRequest({ ip: chosenIp });
-          } else {
-            dispatchRequest({ ip: generateRealisticIP() });
-          }
-        }
-      }
-
-      // 2. Actualizar ángulo radar y destello del servidor
+      // Actualizar ángulo radar y destello del servidor
       state.radarAngle = (state.radarAngle + dt * 0.55) % (Math.PI * 2);
       state.serverFlash = Math.max(0, state.serverFlash - dt * 3.2);
 
@@ -1876,10 +1266,19 @@
 
     function positionTooltip(tooltip, mx, my) {
       tooltip.classList.remove('hidden');
-      const offsetX = mx > canvasWidth - 240 ? -220 : 16;
-      const offsetY = my > canvasHeight - 120 ? -95 : 16;
-      tooltip.style.left = `${Math.max(8, mx + offsetX)}px`;
-      tooltip.style.top = `${Math.max(8, my + offsetY)}px`;
+      tooltip.classList.remove('tooltip-x-left', 'tooltip-x-center', 'tooltip-x-right');
+      tooltip.classList.remove('tooltip-y-top', 'tooltip-y-middle', 'tooltip-y-bottom');
+      const xPosition = mx < canvasWidth / 3 ? 'left' : mx > canvasWidth * 2 / 3 ? 'right' : 'center';
+      const yPosition = my < canvasHeight / 3 ? 'top' : my > canvasHeight * 2 / 3 ? 'bottom' : 'middle';
+      tooltip.classList.add(`tooltip-x-${xPosition}`, `tooltip-y-${yPosition}`);
+    }
+
+    function setProtocolBarWidth(bar, percentage) {
+      [...bar.classList]
+        .filter((name) => /^protocol-bar-\d+$/.test(name))
+        .forEach((name) => bar.classList.remove(name));
+      const rounded = Math.max(0, Math.min(100, Math.round(percentage / 5) * 5));
+      bar.classList.add(`protocol-bar-${rounded}`);
     }
 
     /**
@@ -1887,18 +1286,39 @@
      * ARRANQUE INICIAL DE LA APLICACIÓN
      * ============================================================================
      */
+    document.querySelectorAll('[data-action]').forEach((button) => {
+      button.addEventListener('click', () => {
+        switch (button.dataset.action) {
+          case 'server-type':
+            setServerType(button.dataset.server);
+            break;
+          case 'clear-canvas':
+            clearCanvasTraffic();
+            break;
+          case 'clear-console':
+            clearConsoleLogs();
+            break;
+          case 'load-sample':
+            loadSampleAccessLogs();
+            break;
+          case 'replay-logs':
+            replayAccessLogs();
+            break;
+          case 'clear-log-input':
+            document.getElementById('logInputArea').value = '';
+            break;
+          case 'copy-schema':
+            copyWebSocketSchema();
+            break;
+          case 'toggle-websocket':
+            toggleWebSocketConnection();
+            break;
+        }
+      });
+    });
+
     window.addEventListener('load', () => {
       resizeCanvas();
-
-      // Generar 4 clientes iniciales para que el usuario vea actividad inmediata
-      for (let i = 0; i < 4; i++) {
-        setTimeout(() => {
-          dispatchRequest({ ip: generateRealisticIP() });
-        }, i * 250);
-      }
-
       requestAnimationFrame(animate);
     });
-  </script>
-</body>
-</html>
+  

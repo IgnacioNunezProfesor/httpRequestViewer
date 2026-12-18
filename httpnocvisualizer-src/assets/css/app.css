@@ -1,0 +1,223 @@
+:root {
+  color-scheme: dark;
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: #060a12;
+  color: #e2e8f0;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.app-shell {
+  height: 100dvh;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.app-header {
+  min-height: 58px;
+}
+
+.app-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 390px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.app-stage {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) 176px;
+  min-width: 0;
+  min-height: 0;
+  background: #060a12;
+}
+
+.app-canvas {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+
+.app-console {
+  height: 176px;
+  min-height: 176px;
+}
+
+.app-sidebar {
+  width: 390px;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.app-metrics {
+  min-height: 0;
+}
+
+.app-import {
+  min-height: 0;
+  overflow: hidden;
+}
+
+@media (max-width: 1100px) {
+  .app-main {
+    grid-template-columns: minmax(0, 1fr) 330px;
+  }
+
+  .app-sidebar {
+    width: 330px;
+  }
+}
+
+@media (max-width: 760px) {
+  .app-main {
+    grid-template-columns: minmax(0, 1fr) 300px;
+  }
+
+  .app-sidebar {
+    width: 300px;
+  }
+}
+
+@media (max-height: 760px) {
+  .app-stage {
+    grid-template-rows: minmax(0, 1fr) 130px;
+  }
+
+  .app-console {
+    height: 130px;
+    min-height: 130px;
+  }
+
+  .app-metrics {
+    padding-top: .5rem;
+    padding-bottom: .5rem;
+  }
+
+  #tabPanelLogs {
+    gap: .5rem;
+  }
+
+  #tabPanelLogs [rows="5"] {
+    height: 3.5rem;
+  }
+
+  #tabPanelLogs pre {
+    max-height: 3.5rem;
+  }
+}
+
+body {
+  min-height: 100vh;
+  background: #060a12;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #060a12;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #1e2d4a;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #2f4570;
+}
+
+.live-dot::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background-color: inherit;
+  animation: pulse-ring 1.8s cubic-bezier(.215,.61,.355,1) infinite;
+}
+
+@keyframes pulse-ring {
+  0% { transform: scale(.85); opacity: .9; }
+  70%,100% { transform: scale(1.6); opacity: 0; }
+}
+
+input[type="range"] {
+  appearance: none;
+  -webkit-appearance: none;
+  background: #1e2d4a;
+  height: 6px;
+  border-radius: 9999px;
+  outline: none;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #06b6d4;
+  cursor: pointer;
+  border: 2px solid #060a12;
+  box-shadow: 0 0 8px rgba(6,182,212,.6);
+  transition: transform .15s ease;
+}
+
+input[type="range"]::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+}
+
+.protocol-bar-0 { width: 0; }
+.protocol-bar-5 { width: 5%; }
+.protocol-bar-10 { width: 10%; }
+.protocol-bar-15 { width: 15%; }
+.protocol-bar-20 { width: 20%; }
+.protocol-bar-25 { width: 25%; }
+.protocol-bar-30 { width: 30%; }
+.protocol-bar-35 { width: 35%; }
+.protocol-bar-40 { width: 40%; }
+.protocol-bar-45 { width: 45%; }
+.protocol-bar-50 { width: 50%; }
+.protocol-bar-55 { width: 55%; }
+.protocol-bar-60 { width: 60%; }
+.protocol-bar-65 { width: 65%; }
+.protocol-bar-70 { width: 70%; }
+.protocol-bar-75 { width: 75%; }
+.protocol-bar-80 { width: 80%; }
+.protocol-bar-85 { width: 85%; }
+.protocol-bar-90 { width: 90%; }
+.protocol-bar-95 { width: 95%; }
+.protocol-bar-100 { width: 100%; }
+
+.clipboard-temp {
+  position: fixed;
+  left: -9999px;
+  opacity: 0;
+}
+
+#nodeTooltip.tooltip-x-left { left: 8px; }
+#nodeTooltip.tooltip-x-center { left: 50%; }
+#nodeTooltip.tooltip-x-right { right: 8px; }
+#nodeTooltip.tooltip-y-top { top: 8px; }
+#nodeTooltip.tooltip-y-middle { top: 50%; }
+#nodeTooltip.tooltip-y-bottom { bottom: 8px; }
+#nodeTooltip.tooltip-x-center.tooltip-y-middle {
+  transform: translate(-50%, -50%);
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}

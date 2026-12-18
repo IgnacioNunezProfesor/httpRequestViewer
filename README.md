@@ -1,357 +1,424 @@
-# Guía de Despliegue: Conexión de http requests viewer a un Servidor Real (Apache / Nginx)
+# HTTP Request Viewer
 
-Este manual explica cómo conectar el visualizador gráfico **http requests viewer** (`http-noc-visualizer.html`) a un servidor web real en Linux para observar en tiempo real las peticiones HTTP y HTTPS de tus usuarios.
+HTTP Request Viewer es un laboratorio local formado por una interfaz visual y dos servicios pequeños. Permite observar peticiones HTTP como eventos visuales:
 
----
+1. Un cliente llama al servidor HTTP de datos.
+2. Ese servidor genera un evento descriptivo de la petición.
+3. El servidor NOC recibe el evento por HTTP.
+4. El servidor NOC lo retransmite por WebSocket.
+5. El visualizador, abierto en el navegador, representa el paquete y actualiza sus métricas.
 
-## 1. Arquitectura del Sistema
+El proyecto no necesita CDNs ni servicios externos para cargar la interfaz: los recursos CSS están preparados de forma local y el JavaScript de la visualización se organiza en `httpnocvisualizer-src/js/`.
 
-Por motivos de seguridad, un navegador web no puede leer directamente archivos locales del sistema operativo como `/var/log/nginx/access.log`. Para resolverlo sin afectar al rendimiento del servidor web, utilizamos un **Agente Puente (Log-to-WebSocket Bridge)** extremadamente ligero:
+## Arquitectura
+
+El diagrama siguiente resume los componentes y las conexiones principales:
+
+![Diagrama SVG del sistema](docs/architecture.svg)
+
+### Ideas clave
+
+- **Nginx** entrega los archivos estáticos de la interfaz.
+- **El servidor HTTP** responde a las peticiones de prueba y transforma cada petición recibida en un evento.
+- **El servidor NOC** actúa como puente: recibe eventos HTTP y los difunde a los navegadores mediante WebSocket.
+- **Docker Compose** crea una red privada donde los contenedores se encuentran por nombre de servicio (`noc-server` y `http-server`).
+- El navegador accede a puertos publicados de Docker desde `localhost`:
+  - `8080` para la interfaz;
+  - `8081` para el servidor HTTP;
+  - `8765` para WebSocket;
+  - `8766` para el puente de eventos.
+
+## Estructura del proyecto
 
 ```text
-+------------------+       HTTP / HTTPS       +-----------------------+
-| Clientes Reales  | -----------------------> |   Apache / Nginx      |
-| (Móvil, PC, API) |                          | (Servidor Producción) |
-+------------------+                          +-----------+-----------+
-                                                          | escribe en tiempo real
-                                                          v
-                                              +-----------------------+
-                                              |      access.log       |
-                                              +-----------+-----------+
-                                                          | tail -F (sin bloqueo)
-                                                          v
-+------------------+     WebSocket (JSON)     +-----------------------+
-| http requests viewer | <----------------------- | Agente Puente (Bridge)|
-|  (Tu Navegador)  |    ws://httprequestviewer:8765 |   Node.js o Python    |
-+------------------+                          +-----------------------+
+httpRequestViewer/
+├── docker/
+│   ├── docker-compose.yml
+│   ├── http.Dockerfile
+│   ├── noc.Dockerfile
+│   └── nginx.conf
+├── docs/
+│   └── architecture.svg
+├── httpnocvisualizer-src/
+│   ├── http-noc-visualizer.html
+│   ├── assets/
+│   │   ├── css/app.css
+│   │   └── vendor/tailwind-local.css
+│   └── js/
+│       └── app.js
+├── log/
+│   ├── docker-httprequestviewer/
+│   ├── docker-http-server/
+│   └── docker-noc-server/
+└── scripts/
+    ├── http_server.py
+    ├── noc_server.py
+    ├── start_servers.ps1
+    ├── start_servers.sh
+    ├── send_requests.ps1
+    └── send_requests.sh
 ```
 
----
+- **`httpnocvisualizer-src/`** contiene el código que monta el visualizador.
+- Dentro de `httpnocvisualizer-src/`, `js/app.js` contiene el JavaScript de la visualización y `assets/` contiene los recursos CSS locales.
+- **`docker/`** contiene la infraestructura de contenedores.
+- **`scripts/`** contiene los programas Python y los lanzadores de pruebas.
+- **`docs/`** contiene documentación visual; [architecture.svg](docs/architecture.svg) es el diagrama de la arquitectura.
 
-## 2. Paso 1: Configurar el Formato de Log en el Servidor Web
+## Puertos y responsabilidades
 
-El formato de log combinado estándar (`combined`) registra la IP, fecha, método, ruta, código de estado y `User-Agent`, pero **no indica si la conexión entró por HTTP (puerto 80) o HTTPS (puerto 443)**. Añadiremos esa variable al final de cada línea.
+| Componente | Puerto interno | Puerto publicado | Protocolo | Responsabilidad |
+|---|---:|---:|---|---|
+| `httprequestviewer` | 80 | 8080 | HTTP | Servir la interfaz con Nginx |
+| `http-server` | 8081 | 8081 | HTTP | Responder a endpoints de prueba y publicar eventos |
+| `noc-server` | 8765 | 8765 | WebSocket | Difundir eventos al visualizador |
+| `noc-server` | 8766 | 8766 | HTTP | Recibir eventos de `http-server` |
 
-### Opción A: Configuración en Nginx
+> Los puertos publicados permiten que el equipo anfitrión llegue a los contenedores. Dentro de la red Docker, los contenedores usan los nombres de Compose y los puertos internos.
 
-1. Edita el archivo principal de Nginx (`/etc/nginx/nginx.conf`):
-   ```bash
-   sudo nano /etc/nginx/nginx.conf
-   ```
-2. Dentro del bloque `http { ... }`, define el formato personalizado `noc_format` incluyendo `$scheme` al final:
-   ```nginx
-   http {
-       # Formato enriquecido con protocolo ($scheme: http o https)
-       log_format noc_format '$remote_addr - $remote_user [$time_local] '
-                             '"$request" $status $body_bytes_sent '
-                             '"$http_referer" "$http_user_agent" $scheme';
+## Logs persistentes en el proyecto
 
-       access_log /var/log/nginx/access.log noc_format;
-       
-       # ... resto de tu configuración ...
-   }
-   ```
-   > **Nota:** Si tienes bloques `server { ... }` con su propia directiva `access_log`, asegúrate de actualizarlos también a `access_log /var/log/nginx/access.log noc_format;`.
+Los servicios HTTP montan directorios de logs bajo la raíz del proyecto:
 
-3. Verifica la sintaxis y recarga Nginx sin cortar conexiones activas:
-   ```bash
-   sudo nginx -t && sudo systemctl reload nginx
-   ```
-
-### Opción B: Configuración en Apache HTTP Server
-
-1. Edita la configuración principal de Apache (`/etc/apache2/apache2.conf` en Debian/Ubuntu o `/etc/httpd/conf/httpd.conf` en RHEL/Rocky/AlmaLinux):
-   ```bash
-   sudo nano /etc/apache2/apache2.conf
-   ```
-2. Añade el formato `noc_format` incluyendo `%{REQUEST_SCHEME}x` al final:
-   ```apache
-   LogFormat "%h %l %u %t \"%r\" %>s %b \"%{Referer}i\" \"%{User-Agent}i\" %{REQUEST_SCHEME}x" noc_format
-   ```
-3. En tu VirtualHost (por ejemplo `/etc/apache2/sites-enabled/000-default.conf`), cambia el `CustomLog` para usar el nuevo formato:
-   ```apache
-   CustomLog ${APACHE_LOG_DIR}/access.log noc_format
-   ```
-4. Verifica la configuración y recarga Apache:
-   ```bash
-   sudo apachectl configtest && sudo systemctl reload apache2
-   ```
-
----
-
-## 3. Paso 2: Instalar el Agente Puente (Log-to-WebSocket)
-
-Crea un directorio dedicado en el servidor para el agente:
-
-```bash
-sudo mkdir -p /opt/http-requests-viewer-bridge
-cd /opt/http-requests-viewer-bridge
+```text
+log/
+├── docker-httprequestviewer/
+├── docker-http-server/
+└── docker-noc-server/
 ```
 
-Elige **una** de las dos implementaciones siguientes según el entorno que prefieras tener instalado en tu servidor. Ambas utilizan `tail -F`, lo que garantiza que el agente siga funcionando automáticamente incluso cuando `logrotate` rote y comprima los logs diarios.
+Los archivos se crean dentro de estos directorios y pueden consultarse en tiempo real desde Windows:
 
-### Alternativa 1: Agente en Node.js (Recomendado)
-
-1. Inicializa el proyecto e instala únicamente la librería `ws`:
-   ```bash
-   npm init -y
-   npm install ws
-   ```
-2. Crea el archivo `/opt/http-requests-viewer-bridge/bridge.js`:
-   ```javascript
-   const { WebSocketServer } = require('ws');
-   const { spawn } = require('child_process');
-   const readline = require('readline');
-
-   // Configuración: ajusta la ruta si usas Apache (/var/log/apache2/access.log)
-   const LOG_FILE = process.env.LOG_FILE || '/var/log/nginx/access.log';
-   const PORT = parseInt(process.env.PORT || '8765', 10);
-   const HOST = process.env.HOST || '127.0.0.1'; // Escucha solo en local por seguridad
-
-   const wss = new WebSocketServer({ host: HOST, port: PORT, path: '/traffic' });
-
-   // Expresión regular compatible con Combined Log Format + esquema opcional al final
-   const LOG_REGEX = /^(\S+)\s+\S+\s+\S+\s+\[([^\]]+)\]\s+"([A-Z]+)\s+([^\s"]+)\s+([^"]+)"\s+(\d{3})\s+\S+(?:\s+"([^"]*)"\s+"([^"]*)")?(?:\s+(https?))?/i;
-
-   function parseLogLine(line) {
-     const match = line.match(LOG_REGEX);
-     if (!match) return null;
-
-     const [, ip, , method, path, protoRaw, statusStr, referer = '', userAgent = '', scheme = ''] = match;
-
-     // Detectar si es HTTPS por la variable $scheme, por el Referer o por HTTP/2-3
-     const isHttps =
-       scheme.toLowerCase() === 'https' ||
-       /^https:\/\//i.test(referer) ||
-       /HTTP\/[23]/i.test(protoRaw);
-
-     return {
-       ip,
-       protocol: isHttps ? 'HTTPS' : 'HTTP',
-       method,
-       path,
-       status: parseInt(statusStr, 10),
-       userAgent: userAgent || 'Unknown'
-     };
-   }
-
-   // Seguir el archivo en tiempo real tolerando rotaciones de log (logrotate)
-   const tail = spawn('tail', ['-F', '-n', '0', LOG_FILE]);
-   const rl = readline.createInterface({ input: tail.stdout });
-
-   rl.on('line', (line) => {
-     const event = parseLogLine(line);
-     if (!event) return;
-
-     const payload = JSON.stringify(event);
-     wss.clients.forEach((client) => {
-       if (client.readyState === 1) {
-         client.send(payload);
-       }
-     });
-   });
-
-   tail.stderr.on('data', (err) => {
-     console.error(`[tail] ${err.toString().trim()}`);
-   });
-
-   wss.on('connection', (ws, req) => {
-     console.log(`[+] http requests viewer conectado desde ${req.socket.remoteAddress}`);
-   });
-
-   console.log(`http requests viewer Bridge escuchando en ws://${HOST}:${PORT}/traffic`);
-   console.log(`Monitorizando archivo: ${LOG_FILE}`);
-   ```
-
-### Alternativa 2: Agente en Python 3
-
-1. Instala la librería `websockets`:
-   ```bash
-   pip3 install websockets
-   ```
-2. Crea el archivo `/opt/http-requests-viewer-bridge/bridge.py`:
-   ```python
-   import asyncio
-   import json
-   import os
-   import re
-   import websockets
-
-   LOG_FILE = os.getenv("LOG_FILE", "/var/log/nginx/access.log")
-   PORT = int(os.getenv("PORT", "8765"))
-   HOST = os.getenv("HOST", "127.0.0.1")
-
-   LOG_REGEX = re.compile(
-       r'^(\S+)\s+\S+\s+\S+\s+\[([^\]]+)\]\s+"([A-Z]+)\s+([^\s"]+)\s+([^"]+)"\s+(\d{3})\s+\S+(?:\s+"([^"]*)"\s+"([^"]*)")?(?:\s+(https?))?',
-       re.IGNORECASE
-   )
-
-   CONNECTED_CLIENTS = set()
-
-   def parse_log_line(line: str):
-       match = LOG_REGEX.match(line.strip())
-       if not match:
-           return None
-       ip, _, method, path, proto_raw, status_str, referer, user_agent, scheme = match.groups()
-       referer = referer or ""
-       scheme = (scheme or "").lower()
-
-       is_https = (
-           scheme == "https"
-           or referer.lower().startswith("https://")
-           or bool(re.search(r"HTTP/[23]", proto_raw, re.IGNORECASE))
-       )
-
-       return {
-           "ip": ip,
-           "protocol": "HTTPS" if is_https else "HTTP",
-           "method": method,
-           "path": path,
-           "status": int(status_str),
-           "userAgent": user_agent or "Unknown",
-       }
-
-   async def ws_handler(websocket):
-       if websocket.request.path != "/traffic":
-           await websocket.close(1008, "Ruta inválida. Usa /traffic")
-           return
-       CONNECTED_CLIENTS.add(websocket)
-       print(f"[+] http requests viewer conectado ({len(CONNECTED_CLIENTS)} activos)")
-       try:
-           await websocket.wait_closed()
-       finally:
-           CONNECTED_CLIENTS.discard(websocket)
-
-   async def tail_logs():
-       proc = await asyncio.create_subprocess_exec(
-           "tail", "-F", "-n", "0", LOG_FILE,
-           stdout=asyncio.subprocess.PIPE,
-           stderr=asyncio.subprocess.PIPE,
-       )
-       while True:
-           line = await proc.stdout.readline()
-           if not line:
-               break
-           event = parse_log_line(line.decode("utf-8", errors="replace"))
-           if event and CONNECTED_CLIENTS:
-               payload = json.dumps(event)
-               await asyncio.gather(
-                   *(client.send(payload) for client in CONNECTED_CLIENTS),
-                   return_exceptions=True
-               )
-
-   async def main():
-       print(f"http requests viewer Bridge escuchando en ws://{HOST}:{PORT}/traffic")
-       print(f"Monitorizando archivo: {LOG_FILE}")
-       async with websockets.serve(ws_handler, HOST, PORT):
-           await tail_logs()
-
-   if __name__ == "__main__":
-       asyncio.run(main())
-   ```
-
----
-
-## 4. Paso 3: Configurar como Servicio Permanente (`systemd`)
-
-Para que el agente arranque automáticamente con el servidor y se reinicie ante cualquier fallo, crea un servicio `systemd`:
-
-```bash
-sudo nano /etc/systemd/system/http-requests-viewer.service
+```powershell
+Get-Content .\log\docker-http-server\http-server.log -Wait
+Get-Content .\log\docker-noc-server\noc-server.log -Wait
+Get-Content .\log\docker-httprequestviewer\access.log -Wait
+Get-Content .\log\docker-httprequestviewer\error.log -Wait
 ```
 
-Pega el siguiente contenido (ajusta `ExecStart` según hayas elegido Node.js o Python, y `LOG_FILE` si usas Apache):
+Los nombres se corresponden con los contenedores:
 
-```ini
-[Unit]
-Description=http requests viewer Log-to-WebSocket Bridge
-After=network.target nginx.service
+- `docker-httprequestviewer` monta `/var/log/nginx` y guarda los logs de acceso y error de Nginx.
+- `docker-http-server` monta `/var/log/http-server` y guarda `http-server.log`.
+- `docker-noc-server` monta `/var/log/noc-server` y guarda `noc-server.log`, incluyendo las peticiones al puente HTTP `/events`.
 
-[Service]
-Type=simple
-User=root
-WorkingDirectory=/opt/http-requests-viewer-bridge
-Environment=LOG_FILE=/var/log/nginx/access.log
-Environment=HOST=127.0.0.1
-Environment=PORT=8765
-# Si usas Node.js:
-ExecStart=/usr/bin/node /opt/http-requests-viewer-bridge/bridge.js
-# Si usas Python 3, comenta la línea anterior y descomenta la siguiente:
-# ExecStart=/usr/bin/python3 /opt/http-requests-viewer-bridge/bridge.py
-Restart=always
-RestartSec=3
+Los volúmenes son bind mounts respecto a `docker/docker-compose.yml`: `../log/...` llega a la carpeta `log/` situada en la raíz del proyecto.
 
-[Install]
-WantedBy=multi-user.target
+## IP del cliente en los eventos
+
+`http-server` resuelve la dirección que envía en cada evento WebSocket en el siguiente orden:
+
+1. la primera dirección válida de `X-Forwarded-For`;
+2. `X-Real-IP`;
+3. la dirección peer visible por la conexión TCP.
+
+Esta configuración permite que un proxy/reverse proxy autorizado añada la IP real del cliente. Los logs HTTP muestran tanto `peer` como `client_ip`, y el log NOC incluye la IP del evento:
+
+```text
+[HTTP] peer=172.18.0.1 client_ip=192.0.2.44 GET /api/status
+[NOC] Event received: ip=192.0.2.44 GET /api/status
 ```
 
-Activa e inicia el servicio:
+La confianza en cabeceras encaminadas se controla con `TRUST_FORWARDED_IP`. Solo debe mantenerse activada si el acceso pasa por proxies que eliminan y vuelven a crear estas cabeceras; si `http-server` es directamente público, un cliente puede falsear `X-Forwarded-For`.
 
-```bash
-sudo systemctl daemon-reload
-sudo systemctl enable --now http-requests-viewer
-sudo systemctl status http-requests-viewer
+Docker/WSL puede aplicar NAT a las conexiones publicadas. En esos entornos el valor peer observado puede ser una IP del gateway o de Docker Desktop en vez de la IP LAN del equipo remoto. Para conservar la IP real extremo a extremo normalmente se necesita un proxy/reverse proxy ejecutado en el host o en la red que pueda establecer `X-Forwarded-For` a partir del socket remoto.
+
+## Cómo funciona una petición, paso a paso
+
+Consideremos una llamada a `http://localhost:8081/api/status`.
+
+### 1. El cliente realiza la petición
+
+El script de envío o un navegador solicita `/api/status` al puerto publicado `8081`. Docker enruta esa petición al puerto `8081` del contenedor `http-server`.
+
+### 2. `http_server.py` recibe y clasifica la petición
+
+El método `do_GET` de `http_server.py` responde a rutas conocidas:
+
+- `/api/status` devuelve el estado del servicio.
+- `/api/items` devuelve una lista de ejemplo.
+- Cualquier otra ruta devuelve un mensaje con la ruta solicitada.
+
+Antes de generar la respuesta, `emit()` construye un evento JSON con:
+
+- dirección IP del cliente;
+- método HTTP;
+- ruta;
+- protocolo;
+- estado;
+- marca de tiempo;
+- User-Agent.
+
+### 3. `http_server.py` entrega el evento al puente NOC
+
+En Docker, `NOC_BRIDGE_URL` vale:
+
+```text
+http://noc-server:8766/events
 ```
 
----
+`noc-server` es resoluble por DNS dentro de la red Docker, por lo que el contenedor no necesita conocer la IP dinámica. El evento se envía como una petición `POST` JSON.
 
-## 5. Paso 4: Conexión Segura desde tu Equipo
+En ejecución local, el valor predeterminado es `http://127.0.0.1:8766/events`.
 
-Por seguridad, el agente escucha únicamente en `127.0.0.1:8765` (`httprequestviewer` internamente) para evitar que terceros puedan leer tus logs de acceso por Internet. Existen dos formas de conectarte desde tu navegador:
+### 4. `noc_server.py` recibe el evento
 
-### Método A: Túnel SSH (Recomendado — Sin abrir puertos en el Firewall)
+El endpoint `/events` del puerto `8766` comprueba que el cuerpo sea JSON válido y difunde su contenido a los clientes WebSocket conectados.
 
-Desde tu ordenador local (donde vas a abrir el archivo `http-noc-visualizer.html`), abre una terminal y ejecuta:
+Si el JSON no es válido o falta el cuerpo correcto, el servidor responde con un error HTTP. Esta separación permite que el puente de eventos rechace datos que no pueda retransmitir.
 
-```bash
-ssh -N -L 8765:127.0.0.1:8765 usuario@ip-de-tu-servidor
+### 5. Los navegadores reciben el evento por WebSocket
+
+El puerto `8765` ofrece la conexión WebSocket utilizada por el visualizador. Por defecto, la dirección configurada en la interfaz es:
+
+```text
+ws://localhost:8765/traffic
 ```
 
-Este comando crea un túnel cifrado que redirige el puerto `8765` de tu ordenador directamente al puerto `8765` de tu servidor remoto.
+`noc_server.py` mantiene una colección de sockets conectados y envía a cada uno una trama WebSocket con el evento. El servidor no busca una ruta específica para esta implementación; acepta la actualización HTTP con cabecera de WebSocket y mantiene la conexión.
 
-### Método B: Proxy Inverso HTTPS/WSS en Nginx (Para paneles web alojados)
+### 6. El visualizador representa el evento
 
-Si deseas alojar `http-noc-visualizer.html` bajo un dominio con certificado SSL (`https://`), los navegadores exigirán que el WebSocket sea seguro (`wss://`). Añade este bloque dentro de tu `server { ... }` con SSL en Nginx:
+La página recibe el JSON, procesa sus campos y genera la animación y las métricas NOC. También puede usar su modo de simulación si no hay tráfico real.
 
-```nginx
-location /traffic {
-    # Opcional: restringir acceso solo a tu IP de oficina/casa
-    allow 203.0.113.50;
-    deny all;
+## Funcionamiento de cada servicio
 
-    proxy_pass http://127.0.0.1:8765/traffic;
-    proxy_http_version 1.1;
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection "Upgrade";
-    proxy_set_header Host $host;
-    proxy_read_timeout 86400s;
-}
+### `httprequestviewer`
+
+Usa [http.Dockerfile](docker/http.Dockerfile), basado en `nginx:1.27-alpine`, y monta:
+
+```text
+httpnocvisualizer-src  ->  /usr/share/nginx/html
 ```
-Con esta configuración podrás conectarte usando `wss://httprequestviewer/traffic`.
 
----
+La opción `:ro` indica montaje de solo lectura. Por ello, el contenedor puede entregar los archivos, pero no modificarlos.
 
-## 6. Paso 5: Vincular http requests viewer
+[nginx.conf](docker/nginx.conf) publica el directorio como sitio web y usa `http-noc-visualizer.html` como página principal. Para detener o modificar el servidor se puede usar:
 
-1. Abre el archivo **`http-noc-visualizer.html`** en tu navegador.
-2. En la barra superior, selecciona **Nginx 1.27** o **Apache HTTP 2.4** según corresponda.
-3. En el panel derecho, haz clic en **Pausar Simulación** para detener la generación de tráfico ficticio y dejar el mapa limpio únicamente para el tráfico real.
-4. Cambia a la pestaña **Importar Logs / WS**.
-5. Verifica que la URL sea `ws://httprequestviewer:8765/traffic` (o tu ruta `wss://httprequestviewer/traffic`) y haz clic en **Conectar**.
-6. **Prueba en vivo:** Desde otra terminal, lanza varias peticiones reales contra tu servidor:
-   ```bash
-   curl -I https://tudominio.com/
-   curl -I https://tudominio.com/ruta-inexistente-404
-   ```
-   Verás aparecer el icono de tu cliente (`curl` se detectará automáticamente como icono de **Servidor / API**), el paquete viajará animado hacia el servidor y la respuesta (`200` o `404`) regresará iluminando el panel y la consola inferior.
+```powershell
+docker compose stop httprequestviewer
+docker compose start httprequestviewer
+```
 
----
+### `noc-server`
 
-## 7. Solución de Problemas Frecuentes
+Usa [noc.Dockerfile](docker/noc.Dockerfile) y ejecuta `python /app/noc_server.py`. Expone:
 
-| Síntoma | Causa Probable | Solución |
-| :--- | :--- | :--- |
-| **Error al conectar WebSocket** | El túnel SSH no está activo o el servicio `http-requests-viewer` está detenido. | Ejecuta `sudo systemctl status http-requests-viewer` en el servidor y verifica que el comando `ssh -L` sigue abierto. |
-| **Conecta pero no aparecen paquetes** | La ruta de `LOG_FILE` no coincide con el archivo donde escribe tu VirtualHost. | Revisa la directiva `access_log` / `CustomLog` de tu sitio web y actualiza `Environment=LOG_FILE=...` en el servicio `systemd`. |
-| **Todas las peticiones salen como HTTP** | Falta la variable `$scheme` (Nginx) o `%{REQUEST_SCHEME}x` (Apache) al final del log. | Asegúrate de haber aplicado el `noc_format` del Paso 1 y haber recargado el servidor web. |
-| **El navegador bloquea `ws://`** | Has abierto el HTML mediante `https://` y el navegador bloquea WebSockets sin cifrar (*Mixed Content*). | Abre el archivo HTML localmente (`file:///...`) usando el túnel SSH, o configura el bloque `wss://` del Método B. |
+- `8765`: comunicación WebSocket bidireccional con el visualizador;
+- `8766`: recepción HTTP de eventos.
+
+Internamente tiene dos bucles:
+
+1. un servidor WebSocket mínimo implementado con sockets estándar de Python;
+2. un servidor HTTP basado en `ThreadingHTTPServer` para `/events`.
+
+El método `broadcast()` recorre los clientes WebSocket activos y envía el JSON a cada uno.
+
+### `http-server`
+
+Usa el mismo `noc.Dockerfile` y ejecuta `python /app/http_server.py`. Sus responsabilidades son:
+
+1. escuchar peticiones HTTP;
+2. construir una respuesta;
+3. crear un evento;
+4. enviarlo a `noc-server`.
+
+Está configurado con `NOC_BRIDGE_URL=http://noc-server:8766/events` dentro de Compose. Esa variable permite cambiar el destino sin modificar el código.
+
+### Scripts de lanzamiento
+
+En Docker se puede levantar toda la solución con Compose. Los scripts locales sirven para ejecutar los dos servidores Python fuera de contenedores:
+
+- `start_servers.ps1`: inicia ambos procesos en Windows.
+- `start_servers.sh`: inicia ambos procesos y los detiene al recibir una señal.
+- `send_requests.ps1`: envía peticiones desde PowerShell.
+- `send_requests.sh`: envía peticiones desde Bash/curl.
+
+Los scripts locales requieren Python 3 y, para las peticiones Bash, `curl`.
+
+## Inicio rápido con Docker
+
+Desde PowerShell:
+
+```powershell
+cd C:\Users\inunrod820\httpRequestViewer\docker
+docker compose up --build
+```
+
+Después:
+
+1. Abre `http://localhost:8080`.
+2. En el panel de integración WebSocket, comprueba `ws://localhost:8765/traffic`.
+3. Conecta el visualizador.
+4. Envía peticiones desde otra terminal:
+
+```powershell
+Invoke-RestMethod http://localhost:8081/api/status
+Invoke-RestMethod http://localhost:8081/api/items
+```
+
+También se puede ejecutar el generador incluido:
+
+```powershell
+cd C:\Users\inunrod820\httpRequestViewer
+.\scripts\send_requests.ps1
+```
+
+El script acepta una URL alternativa:
+
+```powershell
+.\scripts\send_requests.ps1 "http://localhost:8081"
+```
+
+La interfaz no genera tráfico ficticio ni incluye controles de simulación. Los paquetes y las métricas representan únicamente eventos recibidos por WebSocket o logs importados.
+
+El diseño ocupa el viewport disponible y evita el desplazamiento de la página. Usa una cuadrícula CSS estable: cabecera fija, área principal con lienzo y consola, y panel lateral de ancho consistente. El lienzo se dimensiona a partir de su contenedor real y se adapta a pantallas grandes y medianas sin depender de clases responsive incompletas.
+
+Para detener y eliminar los contenedores:
+
+```powershell
+docker compose down
+```
+
+### Acceso desde otros equipos de la red local
+
+Docker publica `http-server` únicamente en `127.0.0.1:8082`. Este puerto interno no debe usarse directamente desde otros equipos: Docker NAT ocultaría la IP LAN del cliente.
+
+Para conservar la IP real, inicia el proxy del host:
+
+```powershell
+.\scripts\start_host_http_proxy.ps1
+```
+
+El proxy escucha en `0.0.0.0:8081`, recibe la IP remota del socket y la reenvía a Docker como `X-Forwarded-For`. Mantén este proceso activo mientras el servidor HTTP se usa desde la LAN.
+
+Desde otro equipo de la misma red:
+
+```text
+http://IP_DEL_HOST:8081/api/status
+```
+
+Sustituye `IP_DEL_HOST` por la dirección IPv4 del ordenador donde se ejecutan los contenedores. Puede consultarse en Windows con:
+
+```powershell
+ipconfig
+```
+
+El visualizador sigue publicándose desde Docker y puede probarse desde la LAN:
+
+```text
+http://IP_DEL_HOST:8080
+http://IP_DEL_HOST:8081/api/status
+```
+
+Si otro equipo no puede conectar, revise primero el Firewall de Windows y permita las conexiones entrantes al puerto TCP `8081` para el proceso Python del proxy. En redes públicas conviene limitarlo a redes privadas autorizadas.
+
+## Ejecución sin Docker
+
+Necesitas Python 3 disponible en `PATH`.
+
+### Windows/PowerShell
+
+```powershell
+cd C:\Users\inunrod820\httpRequestViewer
+.\scripts\start_servers.ps1
+```
+
+En otra terminal:
+
+```powershell
+cd C:\Users\inunrod820\httpRequestViewer
+.\scripts\send_requests.ps1
+```
+
+La interfaz no se sirve automáticamente en este modo: abre [httpnocvisualizer-src/http-noc-visualizer.html](httpnocvisualizer-src/http-noc-visualizer.html) en un navegador o sirve esa carpeta con otro servidor estático.
+
+### Linux/macOS/Bash
+
+```sh
+cd /ruta/httpRequestViewer
+./scripts/start_servers.sh
+```
+
+En otra terminal:
+
+```sh
+cd /ruta/httpRequestViewer
+./scripts/send_requests.sh
+```
+
+Si el sistema no reconoce los scripts como ejecutables:
+
+```sh
+chmod +x scripts/start_servers.sh scripts/send_requests.sh
+```
+
+## Recursos web locales
+
+La interfaz enlaza únicamente recursos relativos:
+
+- [tailwind-local.css](httpnocvisualizer-src/assets/vendor/tailwind-local.css);
+- [app.css](httpnocvisualizer-src/assets/css/app.css);
+- [app.js](httpnocvisualizer-src/js/app.js).
+
+No hay enlaces de CDN ni hojas de fuentes externas. La estructura HTML está en [http-noc-visualizer.html](httpnocvisualizer-src/http-noc-visualizer.html), y la visualización y la interacción JavaScript están en [app.js](httpnocvisualizer-src/js/app.js).
+
+La organización sigue responsabilidad única por archivo:
+
+- Los archivos HTML contienen estructura y marcado; no incluyen bloques `<style>` ni atributos `style`.
+- Los archivos CSS contienen presentación y responsive design.
+- Los archivos JavaScript contienen comportamiento, eventos y lógica de aplicación; no contienen CSS inline ni manejadores JavaScript en atributos HTML.
+
+## Comprobación rápida
+
+| Objetivo | Comprobación |
+|---|---|
+| ¿Está Compose definido? | `docker compose config` |
+| ¿Está el visualizador disponible? | `Invoke-WebRequest http://localhost:8080` |
+| ¿Responde el servidor HTTP? | `Invoke-RestMethod http://localhost:8081/api/status` |
+| ¿Está activo el puente NOC? | Revisar `docker compose logs noc-server` |
+| ¿Qué está haciendo un contenedor? | `docker compose logs -f http-server` |
+| ¿Qué contenedores están activos? | `docker compose ps` |
+
+## Resolución de problemas
+
+### El visualizador no carga
+
+Comprueba que `httprequestviewer` está ejecutándose:
+
+```powershell
+docker compose ps
+docker compose logs httprequestviewer
+```
+
+Recuerda que el volumen apunta a `../httpnocvisualizer-src` desde la carpeta `docker`, por lo que Compose debe ejecutarse desde `docker/` o con `-f docker/docker-compose.yml` desde la raíz.
+
+### El visualizador conecta pero no aparecen eventos
+
+Comprueba primero que `noc-server` esté en ejecución y que el navegador pueda llegar a `ws://localhost:8765/traffic`. Después genera tráfico contra `8081` y revisa:
+
+```powershell
+docker compose logs http-server
+docker compose logs noc-server
+```
+
+### El servidor HTTP no envía eventos
+
+Dentro de `http-server`, `NOC_BRIDGE_URL` debe apuntar a `http://noc-server:8766/events`. Si ejecutas el Python fuera de Docker, el destino predeterminado es `http://127.0.0.1:8766/events`.
+
+### El puerto está ocupado
+
+Localiza el conflicto o cambia el puerto publicado en `docker-compose.yml`. Por ejemplo, para publicar el visualizador en `8088`:
+
+```yaml
+ports:
+  - "8088:80"
+```
+
+## Nota didáctica sobre los protocolos
+
+- **HTTP** describe una solicitud con respuesta y se usa aquí para las peticiones de datos y el puente de eventos.
+- **WebSocket** mantiene una conexión abierta para enviar datos desde el servidor al navegador sin que este tenga que crear una petición HTTP por cada evento.
+- **DNS interno de Docker** permite usar `noc-server` como nombre de servicio, en vez de una IP fija.
+- **Volumen** hace visibles los archivos locales dentro del contenedor Nginx y permite editar el código web sin reconstruir la imagen.
+- **Puerto publicado** conecta un puerto del equipo anfitrión con un puerto interno de un contenedor.
