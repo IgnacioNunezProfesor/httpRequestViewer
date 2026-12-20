@@ -5,7 +5,7 @@
      */
     const state = {
       serverType: 'nginx', // 'nginx' | 'apache'
-      maxClients: 12,
+      maxClients: null,
 
       // Entidades visuales en el canvas
       clients: new Map(),  // ip -> ClientNode
@@ -204,15 +204,6 @@
           existing.device = detectDeviceFromUserAgent(userAgent);
         }
         return existing;
-      }
-
-      // Si alcanzamos el máximo de clientes, reutilizar uno existente si no es forzado
-      if (state.clients.size >= state.maxClients) {
-        const keys = Array.from(state.clients.keys());
-        const randomExisting = state.clients.get(keys[randInt(0, keys.length - 1)]);
-        randomExisting.lastActivity = now;
-        randomExisting.fadingOut = false;
-        return randomExisting;
       }
 
       // Seleccionar perfil de dispositivo
@@ -439,9 +430,9 @@
         ws.onmessage = (event) => {
           try {
             const payload = JSON.parse(event.data);
-            if (payload && payload.ip) {
+            if (payload && typeof payload === 'object') {
               dispatchRequest({
-                ip: payload.ip,
+                ip: payload.ip ? String(payload.ip) : 'IP no disponible',
                 protocol: payload.protocol || 'HTTPS',
                 method: payload.method || 'GET',
                 path: payload.path || '/',

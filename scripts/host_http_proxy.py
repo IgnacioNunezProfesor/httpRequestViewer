@@ -18,11 +18,9 @@ class ProxyHandler(BaseHTTPRequestHandler):
         headers = {key: value for key, value in self.headers.items()}
 
         client_ip = self.client_address[0]
-        forwarded = headers.get("X-Forwarded-For")
-        if forwarded:
-            headers["X-Forwarded-For"] = f"{forwarded}, {client_ip}"
-        else:
-            headers["X-Forwarded-For"] = client_ip
+        # The proxy is the trusted boundary: send the socket peer as the
+        # forwarded address instead of trusting an incoming X-Forwarded-For.
+        headers["X-Forwarded-For"] = client_ip
         headers["X-Real-IP"] = client_ip
 
         hop_by_hop = {
